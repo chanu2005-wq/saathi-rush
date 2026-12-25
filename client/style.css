@@ -1,0 +1,371 @@
+/* Stitch design — ScreenSaathi.
+   Colors ONLY: #fb972b (orange), #21c2fd (blue), #000000 (black), #ffffff (white).
+   Atkinson Hyperlegible 400/700 everywhere; Spline Sans Mono 500 for order numbers
+   in the confirmation card. No shadows, no gradients. Flat 2px borders. */
+
+:root {
+  --bg: #ffffff;
+  --text: #000000;
+  --border: #000000;
+  --blue: #21c2fd;
+  --blue-text: #000000;
+  --orange: #fb972b;
+  --orange-text: #000000;
+  --focus: #000000;
+
+  --radius: 10px;
+  --border-width: 2px;
+
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --title-phone: 28px;
+  --title-desktop: 36px;
+  --section-title: 24px;
+  --reply: 20px;
+  --body: 18px;
+
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --bg: #000000;
+  --text: #ffffff;
+  --border: #ffffff;
+  --blue: #21c2fd;
+  --blue-text: #000000;
+  --orange: #fb972b;
+  --orange-text: #000000;
+  --focus: #21c2fd;
+  color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { scroll-padding-top: 16px; }
+
+body {
+  margin: 0;
+  font-family: "Atkinson Hyperlegible", "Atkinson Hyperlegible Next", Verdana, Geneva, sans-serif;
+  font-weight: 400;
+  font-size: var(--body);
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  padding: 24px;
+}
+
+a, button, input, label, summary { font: inherit; }
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+}
+.skip-link:focus {
+  left: 16px;
+  top: 16px;
+  width: auto;
+  height: auto;
+  padding: 8px 16px;
+  background: var(--bg);
+  color: var(--text);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  z-index: 100;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+/* --- Loading overlays --- */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--reply);
+  font-weight: 700;
+}
+#loaderror {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  gap: 16px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: center;
+  padding: 24px;
+}
+#loaderror strong { color: var(--orange); }
+
+/* --- Header --- */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: var(--border-width) solid var(--border);
+  padding: 0 0 16px 0;
+  margin-bottom: 24px;
+}
+header h1 {
+  font-size: var(--title-phone);
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+#themeToggle {
+  padding: 8px 16px;
+  min-height: 48px;
+  min-width: 48px;
+  background: var(--bg);
+  color: var(--text);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+
+/* --- View tabs --- */
+nav[aria-label="Views"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 32px;
+  border-bottom: var(--border-width) solid var(--border);
+  padding-bottom: 16px;
+}
+nav[aria-label="Views"] button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 12px 16px;
+  min-height: 48px;
+  background: var(--bg);
+  color: var(--text);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 700;
+  cursor: pointer;
+}
+nav[aria-label="Views"] button[aria-pressed="true"] {
+  background: #000000;
+  color: #ffffff;
+  border-color: #000000;
+}
+html[data-theme="dark"] nav[aria-label="Views"] button[aria-pressed="true"] {
+  border-color: #ffffff;
+}
+
+/* --- Main column --- */
+main {
+  max-width: 672px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+section.hidden, [hidden] { display: none !important; }
+
+/* --- Cards --- */
+.card {
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  background: var(--bg);
+}
+.card h2, .card h3 { margin: 0 0 16px 0; font-weight: 700; }
+
+/* --- Latest reply card (Home) --- */
+.reply-panel {
+  border: 4px solid var(--blue);
+  border-radius: var(--radius);
+  padding: 20px;
+  background: var(--bg);
+}
+#reply-heading { font-size: var(--section-title); margin: 0 0 12px 0; }
+#status {
+  font-size: var(--reply);
+  white-space: pre-wrap;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-height: 64px;
+  background: var(--bg);
+}
+.status-word { font-weight: 700; }
+
+/* --- Notice --- */
+.notice {
+  font-size: 16px;
+  border-left: var(--border-width) solid var(--orange);
+  padding: 12px 16px;
+  background: var(--bg);
+  margin: 0 0 24px 0;
+}
+
+/* --- Forms --- */
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 24px 0;
+}
+label {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 6px 0;
+}
+input[type=text],
+input[type=number] {
+  padding: 10px 14px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 48px;
+  font-size: var(--body);
+}
+
+/* --- Buttons --- */
+button {
+  padding: 12px 20px;
+  min-height: 48px;
+  min-width: 48px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--blue);
+  color: var(--blue-text);
+  border-color: var(--blue);
+}
+button.accent {
+  background: var(--orange);
+  color: var(--orange-text);
+  border-color: var(--orange);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  border-color: var(--border);
+}
+button[type="submit"] { min-width: auto; }
+
+/* Confirm actions: >=56px tall, side by side desktop, stacked phone */
+.confirm-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+@media (max-width: 480px) {
+  .confirm-actions { flex-direction: column; }
+}
+.confirm-actions button { flex: 1; height: 56px; min-height: 56px; }
+
+/* --- Settings switches --- */
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px 0;
+}
+.switch input { width: 44px; height: 24px; }
+
+/* --- Heard text & mic note --- */
+.heard {
+  font-size: 16px;
+  color: var(--muted);
+  margin: 8px 0 16px 0;
+  min-height: 20px;
+}
+.mic-note {
+  font-size: 15px;
+  margin: 0 0 16px 0;
+}
+
+/* --- Orders panel --- */
+.orders-list { display: flex; flex-direction: column; gap: 16px; }
+.order-card {
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 20px;
+  background: var(--bg);
+}
+.order-number-amount {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 12px;
+}
+.order-number {
+  font-family: "Spline Sans Mono", "Courier New", monospace;
+  font-weight: 500;
+  font-size: 32px;
+}
+.order-amount { font-weight: 700; font-size: var(--section-title); }
+.order-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.order-detail li { margin: 0; }
+.mark-packed { margin-top: 14px; min-height: 48px; }
+
+/* Unpaid / error orange marker */
+.marker-orange { color: var(--orange); font-weight: 700; }
+
+/* --- Restock panel --- */
+.preview-box {
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg);
+  margin: 16px 0;
+}
+ul { margin: 0 0 24px 0; padding-left: 20px; }
+li { margin: 0 0 8px 0; }
+
+/* --- Confirm view --- */
+#view-confirm { padding-top: 0; }
+#view-confirm h2 { margin-top: 0; font-size: var(--section-title); }
+.confirm-card p { font-size: var(--reply); white-space: pre-wrap; }
+.confirm-actions { margin-top: 24px; }
+.confirm-actions button { min-height: 56px; }
+
+/* --- Focus --- */
+:focus-visible {
+  outline: var(--border-width) solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+@media (min-width: 768px) {
+  header h1 { font-size: var(--title-desktop); }
+  body { padding: 32px; }
+  main { gap: 48px; }
+}
