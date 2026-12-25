@@ -1,43 +1,53 @@
-# ScreenSaathi
+# Saathi Rush
 
-Voice and keyboard demo that helps a small-business owner who is visually impaired review orders and draft a restock note. Demo data only.
+One-screen, keyboard-first Python/PyScript arcade game for an event booth. Pack the customer's order and serve it before the 60-second timer expires. Correct serves raise your score and streak, which increases difficulty (longer orders, same time), capped at level 4. Wrong serves reset your streak. Local best score persists across reloads.
+
+## Play
+- Keys **1–4** add Bun, Patty, Cheese, Sauce to your tray
+- **Enter** serves; **Backspace** removes the last item
+- Match the order exactly to score; wrong orders reset your streak
+- Tap/click item buttons instead of keys if you prefer
+- Voice is **optional** — booths are noisy; typing and taps always work
+
+## Features
+- 60-second rounds, one centered column (max-width 672px)
+- Four original items (Bun / Patty / Cheese / Sauce) on keys 1–4
+- Rising difficulty: streak 0→1→2→3+ maps to levels 1→2→3→4 (capped at 4)
+- Listen-only mode hides the order text so you rely on sound
+- 4-color high-contrast light/dark themes (#fb972b, #21c2fd, #000, #fff)
+- 48px minimum touch targets, visible focus rings, Atkinson Hyperlegible font
+- MIT License
 
 ## Run
-Needs Python 3 (server) and Node 18+ (tests use Python's unittest). No install step.
-`python server/server.py`, then open http://localhost:8000. `python -m unittest discover tests`. The client also works on static hosting (GitHub Pages) — PyScript runs the Python in the browser.
+Needs Python 3. No install step.
+```
+python3 server/server.py
+```
+Then open http://127.0.0.1:8000.
+
+## Test
+```
+python3 -m unittest discover -s test
+```
+42/42 tests pass (scoring, streak, difficulty transitions, timer expiry, voice command parsing, server behavior). `py_compile` is clean on all Python files.
 
 ## Architecture
-One responsive HTML page with Home, Orders and Restock draft views. Data persists when you switch views because all views share one state. `client/core.py` is a deterministic command parser (pure Python, no browser imports); `client/app.py` is the UI and browser speech, driven by PyScript; `client/style.css` provides the ledger design. `server/server.py` serves `client/` with only the Python standard library. No backend, AI model, analytics or storage. Reload resets data.
-
-The page is published to GitHub Pages from `client/` only.
-
-## Views
-- **Home** — latest reply, command box, voice button, confirm/cancel, repeat/stop, speak/replies and private/names toggles, help.
-- **Orders** — demo orders 104 to 107; read all orders or unpaid orders; mark an order packed.
-- **Restock draft** — preview a restock draft, then confirm to save it (drafts are never hard-coded).
-
-While a change is pending a confirmation view appears showing the preview; confirm or cancel before anything else. A new command cancels a pending change. Nothing is saved without confirmation.
-
-## Commands
-- `read orders` — hear all demo orders
-- `check payment 105` / `check order 105` — hear one order's status
-- `unpaid orders` — hear unpaid orders
-- `mark 104 packed` — preview packing, then `confirm` or `cancel`
-- `restock 5 rice` — preview a draft, then `confirm` or `cancel`
-- `confirm` / `cancel` — apply or drop the pending change
-- `repeat` — repeat the last reply; `stop` — stop speaking
-
-## Accessibility
-Semantic headings, labels, table headers, a live status region, skip link, visible focus, light and dark themes (system preference plus manual toggle), relative text sizes, 48px touch targets, inline SVG-free design. Speech is off by default to avoid talking over screen readers. Every voice action also works by keyboard. Each reply is announced once through the live region.
-
-## Privacy and safety
-Names and amounts are left out of replies unless you turn them on (they stay visible in the table). Changes need a preview and confirmation. Voice recognition is provided by the browser and may send audio to a remote service; typing avoids this. Spoken output uses your browser or system voice, which may also be remote.
-
-## Test it
-Type `read orders`, `check payment 105`, `check order 104`, `mark 104 packed`, `confirm`, `restock 5 rice`, `cancel`, `repeat`.
+- `client/core.py` — deterministic game logic (pure Python, time and randomness injected for repeatable tests, no browser imports)
+- `client/app.py` — UI and browser speech via PyScript (Web Speech API optional); monotonic token guards against stale speech callbacks
+- `client/style.css` — flat 4-color design, no shadows or gradients
+- `server/server.py` — Python standard library only, serves `client/` on 127.0.0.1:8000
+- No backend, AI model, analytics, or storage. Reload resets the round.
 
 ## Deploy
-Push to a public GitHub repository and enable GitHub Pages. The workflow publishes only `client/`. Test the microphone on the HTTPS URL.
+Push to a public GitHub repository and enable GitHub Pages. The workflow (`.github/workflows/pages.yml`) publishes only `client/`.
+
+## Accessibility
+Keyboard playable, 48px targets, visible focus, light/dark themes, 7:1+ contrast, 200% zoom usable, listen-only mode, voice optional.
+
+## What has not been manually verified
+- **Live microphone / real voice audio** — browser tooling could not grant mic access; voice code paths are handled gracefully but not exercised with live audio
+- **Exact 360px and 1280px visual review** — no viewport-resize capability available; CSS media queries are in place but not visually verified at those sizes
+- **Screen-reader testing** — not performed
 
 ## Limitations
-English commands only; fixed phrases; number words may not parse. Reads only this demo. Speech recognition varies by browser. PyScript/Pyodide must load before the app is interactive. Not tested with screen readers or by visually impaired users. Not production-ready.
+English commands only; fixed phrases; number words may not parse. PyScript/Pyodide must load before the app is interactive. Not production-ready.
