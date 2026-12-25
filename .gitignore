@@ -5,3 +5,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+
+# JetBrains IDE — ignore personal/machine-local files only
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/shelf/
+.idea/caches/

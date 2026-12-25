@@ -44,11 +44,15 @@ No install step. The client also works on static hosting (GitHub Pages) — PySc
 ## Submission readiness
 - [x] MIT LICENSE at repo root
 - [x] README with Saathi Rush run instructions and correct test command (`discover -s test`)
-- [x] No `.idea`, `.junie`, or `.air` artifacts (none created; none used)
+- [x] `.idea/` project and run configurations provided for JetBrains IDE usage (no `.junie/` or `.air/` artifacts)
 - [x] `vercel.json` at repo root with `rootDirectory: "client"`
 - [x] `saathi-rush-logo.svg` copied into `client/assets/` for static hosting
 - [x] Google Fonts `<link>` added so Atkinson Hyperlegible and Spline Sans Mono actually load
 - [x] Git history clean on `main`
 
 ### JetBrains / IDE tooling
-No `.idea/`, `.junie/`, or `.air/` directories exist in the repository, and no JetBrains IDE-specific configurations were created or used. Development checks were performed using standard command-line tools (Python, unittest, py_compile) and a real browser; no JetBrains IDE / Air / Junie workflow was part of the build or test process.
+PyCharm / IntelliJ IDEA run configurations are provided under `.idea/runConfigurations/`:
+- **Run Saathi Rush Server** — launches `server/server.py` from `$PROJECT_DIR$`.
+- **Run Saathi Rush Tests** — runs `python -m unittest discover -s test` from `$PROJECT_DIR$`.
+
+`.idea/modules.xml` and `saathi-rush.iml` mark `client/` and `server/` as source folders and `test/` as the test source folder. Personal/machine-local `.idea/` files (`workspace.xml`, `tasks.xml`, `shelf/`, `caches/`) are ignored via `.gitignore`. No `.junie/` or `.air/` artifacts exist in the repository.
