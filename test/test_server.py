@@ -51,8 +51,7 @@ class ServerTests(unittest.TestCase):
         resp = self._get("/")
         self.assertEqual(resp.status, 200)
         body = resp.read().decode("utf-8")
-        self.assertIn("ScreenSaathi", body)
-        self.assertIn("Demo data only", body)
+        self.assertIn("Saathi Rush", body)
 
     def test_missing_file_returns_404(self):
         with self.assertRaises(HTTPError) as ctx:
@@ -74,7 +73,7 @@ class ServerTests(unittest.TestCase):
         resp = self._get("/core.py")
         self.assertEqual(resp.status, 200)
         body = resp.read().decode("utf-8")
-        self.assertIn("def fresh", body)
+        self.assertIn("def fresh_state", body)
 
 
 if __name__ == '__main__':

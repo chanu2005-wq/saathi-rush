@@ -3,111 +3,92 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ScreenSaathi</title>
-<link rel="stylesheet" href="style.css?v=7">
+<title>Saathi Rush</title>
+<link rel="stylesheet" href="style.css?v=8">
 <link rel="stylesheet" href="https://pyscript.net/releases/2026.7.3/core.css">
 <script type="module" src="https://pyscript.net/releases/2026.7.3/core.js"></script>
 <py-config>
     packages = []
 </py-config>
-<script type="py" src="core.py?v=7"></script>
-<script type="py" src="app.py?v=7"></script>
+<script type="py" src="core.py?v=9"></script>
+<script type="py" src="app.py?v=12"></script>
 </head>
 <body>
-<div id="loading" role="status" aria-live="polite">Loading ScreenSaathi…</div>
+<div id="loading" role="status" aria-live="polite">Loading Saathi Rush…</div>
 <div id="loaderror" role="alert" aria-live="assertive" hidden>
-  <p><strong>ScreenSaathi did not load.</strong> Python in the browser could not start.</p>
+  <p><strong>Saathi Rush did not load.</strong> Python in the browser could not start.</p>
   <button id="retry" type="button">Retry</button>
 </div>
 
-<a href="#command" class="skip-link">Skip to command box</a>
+<a href="#game" class="skip-link">Skip to game</a>
 
-<header>
-  <h1>ScreenSaathi</h1>
-  <button id="themeToggle" type="button" aria-pressed="false">Use dark theme</button>
-</header>
+<!-- One screen: HUD, how-to-play, game area -->
+<main id="game" hidden>
+  <header>
+    <h1>Saathi Rush</h1>
+    <button id="themeToggle" type="button" aria-pressed="false">Use dark theme</button>
+  </header>
 
-<nav aria-label="Views">
-  <button type="button" data-view="home" aria-pressed="true">Home</button>
-  <button type="button" data-view="orders">Orders</button>
-  <button type="button" data-view="restock">Restock draft</button>
-</nav>
-
-<main hidden>
-  <!-- Home: latest reply, command, voice assistant, settings -->
-  <section id="view-home" aria-labelledby="home-heading" tabindex="-1">
-    <h2 id="home-heading">Home</h2>
-    <div class="card reply-panel" aria-labelledby="reply-heading">
-      <h3 id="reply-heading">Latest reply</h3>
-      <div id="status" role="status" aria-live="polite"><span class="status-word">Ready</span></div>
-    </div>
-
-    <p class="notice"><strong>Demo data only.</strong> No real customers, payments or messages. It reads this demo, not other screens or apps.</p>
-
-    <form id="cmdForm">
-      <label for="command">Type a command</label>
-      <input type="text" id="command" autocomplete="off" placeholder="e.g. read orders">
-      <button type="submit" class="primary">Run command</button>
-    </form>
-
-    <button id="mic" type="button" class="accent">Start voice command</button>
-    <button id="assistant" type="button">Start voice assistant</button>
-    <button id="assistantStop" type="button" hidden>Stop voice assistant</button>
-    <p class="mic-note">Voice input may send your audio to your browser maker&rsquo;s speech service.</p>
-    <p id="heard" class="heard"></p>
-
-    <div class="confirm-actions">
-      <button id="confirm" data-cmd="confirm" type="button">Confirm change</button>
-      <button id="cancel" data-cmd="cancel" type="button">Cancel change</button>
-    </div>
-
-    <label class="switch"><input type="checkbox" id="speak"><span>Speak replies aloud</span></label>
-    <label class="switch"><input type="checkbox" id="private"><span>Include demo names and amounts</span></label>
-
-    <div class="confirm-actions">
-      <button id="repeat" type="button">Repeat</button>
-      <button id="stop" type="button">Stop speaking</button>
-    </div>
-
-    <details>
-      <summary>Help and sample commands</summary>
-      <p id="help"></p>
-      <p>A change happens only after you confirm it.</p>
-    </details>
+  <!-- How to play (fits on one screen) -->
+  <section id="howto" class="card">
+    <h2>How to play</h2>
+    <p>Pack the customer's order and serve it before time runs out.</p>
+    <ul>
+      <li>Tap <strong>1, 2, 3, 4</strong> to add Bun, Patty, Cheese, Sauce to your tray.</li>
+      <li>Press <strong>Enter</strong> to serve. Press <strong>Backspace</strong> to remove the last item.</li>
+      <li>Match the order exactly to score. Wrong orders reset your streak.</li>
+      <li>Tap or click an item button to add it; tap again is not needed — items stack.</li>
+    </ul>
+    <p class="hint">Keyboard: 1&ndash;4 add, Enter serves, Backspace removes last. Voice is optional.</p>
+    <button id="startBtn" type="button" class="primary">Start Round (60 seconds)</button>
   </section>
 
-  <!-- Orders: one card per order 104-107 -->
-  <section id="view-orders" aria-labelledby="orders-heading" tabindex="-1">
-    <h2 id="orders-heading">Orders</h2>
-    <div class="orders-list" id="orders-list"></div>
+  <!-- Game HUD -->
+  <section id="hud" class="card" hidden>
+    <div class="hud-row">
+      <div><strong>Score</strong><span id="score">0</span></div>
+      <div><strong>Streak</strong><span id="streak">0</span></div>
+      <div><strong>Best</strong><span id="best">0</span></div>
+      <div id="timer" class="timer">60</div>
+    </div>
   </section>
 
-  <!-- Restock draft -->
-  <section id="view-restock" aria-labelledby="restock-heading" tabindex="-1">
-    <h2 id="restock-heading">Restock draft</h2>
-    <form id="stockForm">
-      <label for="item">Item name</label>
-      <input type="text" id="item" required placeholder="e.g. rice">
-      <label for="qty">Quantity</label>
-      <input type="number" id="qty" min="1" max="999" required placeholder="1 to 999">
-      <button type="submit" class="primary">Preview draft</button>
-    </form>
-    <div id="restock-preview" class="preview-box" hidden></div>
-    <ul id="drafts" aria-label="Saved drafts"></ul>
-    <button id="reset" type="button">Reset demo data</button>
-  </section>
-
-  <!-- Confirm view: shown while a change is pending -->
-  <section id="view-confirm" aria-labelledby="confirm-heading" tabindex="-1" hidden>
-    <button id="back-home" type="button">Back to Home</button>
-    <h2 id="confirm-heading">Confirm a change</h2>
-    <div class="card confirm-card">
-      <p id="previewText"></p>
+  <!-- Order card -->
+  <section id="orderPanel" class="card" hidden>
+    <h3 id="orderHeading">Order</h3>
+    <div id="orderItems" class="order-items" role="status" aria-live="polite"></div>
+    <p id="listenHint" class="listen-hint" hidden>Listen-only: order is spoken, not shown.</p>
+    <div id="tray" class="tray" aria-label="Your tray"></div>
+    <div class="item-buttons">
+      <button type="button" data-key="1" class="item-btn">1 Bun</button>
+      <button type="button" data-key="2" class="item-btn">2 Patty</button>
+      <button type="button" data-key="3" class="item-btn">3 Cheese</button>
+      <button type="button" data-key="4" class="item-btn">4 Sauce</button>
     </div>
     <div class="confirm-actions">
-      <button id="confirmPending" data-cmd="confirm" type="button" class="primary">Confirm change</button>
-      <button id="cancelPending" data-cmd="cancel" type="button">Cancel change</button>
+      <button id="serveBtn" type="button" class="primary">Serve (Enter)</button>
+      <button id="removeBtn" type="button">Remove last (Backspace)</button>
     </div>
+  </section>
+
+  <!-- Game over -->
+  <section id="gameOver" class="card" hidden>
+    <h2>Round over</h2>
+    <p id="finalScore"><strong>Score:</strong> <span id="finalScoreValue">0</span></p>
+    <p id="finalStreak"><strong>Best streak:</strong> <span id="finalStreakValue">0</span></p>
+    <p id="bestMsg"></p>
+    <div class="confirm-actions">
+      <button id="replayBtn" type="button" class="primary">Play again</button>
+    </div>
+  </section>
+
+  <!-- Listen-only toggle + voice note -->
+  <section id="settings" class="card">
+    <label class="switch"><input type="checkbox" id="listenOnly"><span>Listen only (hide order text)</span></label>
+    <label class="switch"><input type="checkbox" id="muteSound"><span>Mute sound (order not spoken)</span></label>
+    <button id="micBtn" type="button" class="accent">Mic: voice input (optional)</button>
+    <p class="mic-note">Voice input may send your audio to your browser maker&rsquo;s speech service. Typing and taps always work.</p>
+    <p id="voiceStatus" class="heard"></p>
   </section>
 </main>
 
@@ -126,8 +107,10 @@
     ready = true;
     clearTimeout(timer);
     var loading = document.getElementById('loading');
+    var err = document.getElementById('loaderror');
     var main = document.querySelector('main');
     if (loading) loading.hidden = true;
+    if (err) err.hidden = true;
     if (main) main.hidden = false;
   };
   document.getElementById('retry')?.addEventListener('click', function () {

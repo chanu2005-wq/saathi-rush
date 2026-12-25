@@ -1,32 +1,48 @@
-"""UI and browser speech for ScreenSaathi, driven by PyScript.
+"""Saathi Rush — UI and browser speech, driven by PyScript.
 
-Imports the deterministic command parser from core.py (no browser imports
-there) and handles DOM rendering, speech recognition, and speech synthesis
-here.
+Game logic lives in client/core.py (pure Python, no browser imports, time and
+randomness passed in). This file handles DOM rendering, keyboard input (1-4,
+Enter, Backspace), optional voice recognition, speech synthesis for reading
+orders, localStorage best score, and the 60-second round timer.
 """
+
+import time as _time_mod
 
 from js import document, window, SpeechSynthesisUtterance
 from pyodide.ffi import create_proxy
 
 # core.py is loaded before app.py (see index.html) and both run in PyScript's
-# shared __main__ namespace, so fresh/run/HELP/normalize_command/STOP_LISTENING
-# are available as globals here.
+# shared __main__ namespace, so fresh_state/start_game/serve/etc. are globals here.
 
 # --- Browser APIs ---
 synth = window.speechSynthesis
 SR = window.SpeechRecognition or window.webkitSpeechRecognition
 
-# --- State ---
-state = fresh()
-last = ''
-rec = None
-assistant_active = False
-silent_attempts = 0
+# --- Module state ---
+state = fresh_state()
+game_interval = None
+speaking = False
+best_score = 0
+sound_on = True
 
 
 def _get(id_):
     return document.getElementById(id_)
 
+
+def _now():
+    return _time_mod.time()
+
+
+def _signal_ready():
+    """Tell the vanilla-JS guard that Python is ready; reveal the app."""
+    try:
+        window.screensaathiReady()
+    except Exception:
+        pass
+
+
+# --- Sound / speech ---
 
 def hush():
     try:
@@ -36,195 +52,181 @@ def hush():
         pass
 
 
-def announce(text):
-    """Update the live region and optionally speak. Announces each reply once."""
-    global last
-    last = text
-    el = _get('status')
-    if el:
-        el.textContent = text
-    hush()
-    speak_cb = _get('speak')
-    if speak_cb and speak_cb.checked and synth:
-        try:
-            utt = SpeechSynthesisUtterance.new(text)
-            synth.speak(utt)
-        except Exception:
-            pass
-
-
-# --- Loading readiness ---
-
-def _signal_ready():
-    try:
-        window.screensaathiReady()
-    except Exception:
-        pass
-
-
-# --- Voice assistant ---
-
-def _assistant_heard(text):
-    el = _get('heard')
-    if el:
-        el.textContent = text
-
-
-def _assistant_ui(active):
-    ab = _get('assistant')
-    asb = _get('assistantStop')
-    if ab:
-        ab.hidden = active
-    if asb:
-        asb.hidden = not active
-
-
-def _assistant_speak_and_listen(text, final=False):
-    """Speak text via synthesis, then re-enter listening when done.
-
-    Never listens while the app is speaking, so it cannot hear its own replies.
-    """
-    global assistant_active
-    if assistant_active is False and not final:
+def speak(text):
+    """Speak text via synthesis. Pauses the timer while speaking; the mic
+    stays off for the whole duration so the app never hears itself."""
+    global speaking
+    if not sound_on:
         return
-    el = _get('status')
-    if el:
-        el.textContent = text
-    global last
-    last = text
     hush()
+    speaking = True
+    pause_timer(state, _now)
     utt = SpeechSynthesisUtterance.new(text)
 
     def on_end(_):
-        if not assistant_active:
-            return
-        if final:
-            stop_voice_assistant(None)
-            return
-        window.setTimeout(create_proxy(lambda __: _assistant_listen()), 400)
+        global speaking
+        speaking = False
+        resume_timer(state, _now)
 
     utt.onend = create_proxy(on_end)
     try:
         synth.speak(utt)
     except Exception:
-        if assistant_active and not final:
-            window.setTimeout(create_proxy(lambda __: _assistant_listen()), 400)
-
-
-def start_voice_assistant(event):
-    global assistant_active, silent_attempts, rec
-    assistant_active = True
-    silent_attempts = 0
-    hush()
-    if rec:
-        try:
-            rec.abort()
-        except Exception:
-            pass
-    speak_cb = _get('speak')
-    if speak_cb:
-        speak_cb.checked = True
-    _assistant_ui(True)
-    _assistant_heard('')
-    _assistant_speak_and_listen(
-        'Hello. I am your voice assistant. Say a command, or say stop listening.'
-    )
-
-
-def stop_voice_assistant(event=None):
-    global assistant_active, silent_attempts, rec
-    assistant_active = False
-    silent_attempts = 0
-    hush()
-    if rec:
-        try:
-            rec.abort()
-        except Exception:
-            pass
-    _assistant_ui(False)
-    _assistant_heard('')
-    announce('Voice assistant stopped.')
-
-
-def _assistant_listen():
-    global rec, assistant_active, silent_attempts
-    if not assistant_active:
-        return
-    hush()
-    if rec:
-        try:
-            rec.abort()
-        except Exception:
-            pass
-    if not SR:
-        announce('Voice input is not supported in this browser. Typing still works.')
-        assistant_active = False
-        _assistant_ui(False)
-        _assistant_heard('')
-        return
-    try:
-        speaking = bool(getattr(synth, 'speaking', False))
-    except Exception:
         speaking = False
-    if speaking:
-        window.setTimeout(create_proxy(lambda _: _assistant_listen()), 600)
+        resume_timer(state, _now)
+
+
+# --- Game rendering ---
+
+def _update_hud():
+    _get('score').textContent = str(state['score'])
+    _get('streak').textContent = str(state['streak'])
+    _get('best').textContent = str(best_score)
+    tr = time_remaining(state)
+    _get('timer').textContent = str(int(tr))
+
+
+def _render_order():
+    items_el = _get('orderItems')
+    tray_el = _get('tray')
+    hint_el = _get('listenHint')
+    listen_only = _get('listenOnly').checked if _get('listenOnly') else False
+
+    if listen_only:
+        items_el.hidden = True
+        hint_el.hidden = False
+    else:
+        items_el.hidden = False
+        hint_el.hidden = True
+        items_el.textContent = '  '.join(state['order']) if state['order'] else '—'
+
+    if state['tray']:
+        tray_el.textContent = 'Tray: ' + ', '.join(state['tray'])
+    else:
+        tray_el.textContent = 'Tray: empty'
+
+
+def _next_order():
+    """Show a new order and read it aloud (timer paused while speaking)."""
+    new_order(state, state['rng'])
+    _render_order()
+    _update_hud()
+    order_text = ', '.join(state['order']) if state['order'] else ''
+    speak('Order: ' + order_text + '.')
+
+
+def _serve():
+    """Serve the current tray, score it, and move to the next order."""
+    if state['game_over'] or speaking:
         return
+    serve(state)
+    state['tray'] = []
+    _render_order()
+    _update_hud()
+    if is_game_over(state):
+        _game_over()
+    else:
+        _next_order()
+
+
+def _game_over():
+    global game_interval, best_score
+    if game_interval is not None:
+        try:
+            window.clearInterval(game_interval)
+        except Exception:
+            pass
+        game_interval = None
+    hush()
+    end_round(state)
+    if state['score'] > best_score:
+        best_score = state['score']
+    try:
+        window.localStorage.setItem('saathirush-best', str(best_score))
+    except Exception:
+        pass
+    _get('hud').hidden = True
+    _get('orderPanel').hidden = True
+    _get('finalScoreValue').textContent = str(state['score'])
+    _get('finalStreakValue').textContent = str(state['streak'])
+    if state['score'] >= best_score and state['score'] > 0:
+        _get('bestMsg').textContent = 'New best score!'
+    else:
+        _get('bestMsg').textContent = 'Best score: ' + str(best_score)
+    _get('gameOver').hidden = False
+
+
+def _tick(_=None):
+    """Timer tick: update HUD and end the round when time expires."""
+    if state['game_over']:
+        return
+    _update_hud()
+    if time_remaining(state) <= 0:
+        _game_over()
+
+
+# --- Keyboard ---
+
+def _on_keydown(ev):
+    if state['game_over'] or speaking:
+        return
+    key = ev.key
+    if key in ('1', '2', '3', '4'):
+        add_item(state, key)
+        _render_order()
+        _update_hud()
+    elif key == 'Enter':
+        _serve()
+    elif key == 'Backspace':
+        remove_last(state)
+        _render_order()
+        _update_hud()
+
+
+# --- Voice recognition (optional) ---
+
+def _start_mic(event):
+    if state['game_over'] or speaking or not SR:
+        return
+    hush()
     rec = SR.new()
     rec.lang = 'en-IN'
-    heard = [False]
-    failed = [False]
+    heard = False
 
     def on_result(ev):
-        global state
-        heard[0] = True
+        nonlocal heard
+        heard = True
         transcript = ev.results[0][0].transcript
-        _assistant_heard('Heard: ' + transcript)
+        _get('voiceStatus').textContent = 'Heard: ' + transcript
         if rec:
             try:
                 rec.abort()
             except Exception:
                 pass
         tl = transcript.lower().strip()
-        if tl in ('stop listening', 'stop voice', 'quit listening', 'stop assistant'):
-            stop_voice_assistant(None)
-            return
-        result = run(state, transcript,
-                     _get('private').checked if _get('private') else False)
-        if result['say'] == STOP_LISTENING:
-            stop_voice_assistant(None)
-            return
-        state = result['state']
-        render()
-        _assistant_speak_and_listen(result['say'])
+        # Map voice to game actions
+        if tl in ('one', '1'):
+            add_item(state, 1)
+        elif tl in ('two', '2'):
+            add_item(state, 2)
+        elif tl in ('three', '3'):
+            add_item(state, 3)
+        elif tl in ('four', '4'):
+            add_item(state, 4)
+        elif tl in ('serve', 'enter', 'done'):
+            _serve()
+        elif tl in ('backspace', 'remove', 'undo', 'delete'):
+            remove_last(state)
+        _render_order()
+        _update_hud()
 
     def on_error(ev):
-        if ev.error == 'aborted':
-            return
-        failed[0] = True
-        if ev.error in ('not-allowed', 'service-not-allowed'):
-            _assistant_speak_and_listen(
-                'Microphone permission was denied. Typing still works.', final=True
-            )
-        else:
-            _assistant_speak_and_listen(
-                'Voice input failed. Typing still works.', final=True
-            )
+        if ev.error != 'aborted':
+            _get('voiceStatus').textContent = 'Voice unavailable; use taps or keys.'
 
     def on_end(_):
-        global silent_attempts
-        if not assistant_active:
-            return
-        if not heard[0] and not failed[0]:
-            silent_attempts += 1
-            if silent_attempts >= 2:
-                _assistant_speak_and_listen(
-                    'I did not hear anything twice. Stopping voice assistant.',
-                    final=True,
-                )
-                return
-            _assistant_speak_and_listen(
-                'I did not hear that. Try again, or say stop listening.'
-            )
+        if not heard and not state['game_over']:
+            pass  # silent, just stop listening
 
     rec.onresult = create_proxy(on_result)
     rec.onerror = create_proxy(on_error)
@@ -232,176 +234,34 @@ def _assistant_listen():
     try:
         rec.start()
     except Exception:
-        announce('Voice input could not start. Type your command.')
-        assistant_active = False
-        _assistant_ui(False)
-        _assistant_heard('')
-
-
-# --- Rendering ---
-
-def _describe_words(o, priv=False):
-    paid = 'paid' if o['paid'] else 'not paid'
-    packed = 'packed' if o['packed'] else 'not packed'
-    base = "Order {id}: {paid}, {packed}.".format(id=o['id'], paid=paid, packed=packed)
-    if priv:
-        return "Order {id}: {customer}, {amount} rupees, {paid}, {packed}.".format(
-            id=o['id'], customer=o['customer'], amount=o['amount'], paid=paid, packed=packed)
-    return base
-
-
-def render():
-    """Redraw all derived UI from current state."""
-    # Orders panel: one card per order
-    ul = _get('orders-list')
-    if ul:
-        ul.innerHTML = ''
-        for o in state['orders']:
-            card = document.createElement('div')
-            card.className = 'order-card'
-            priv = _get('private').checked if _get('private') else False
-            detail = _describe_words(o, priv)
-            paid_word = 'Paid' if o['paid'] else 'Not paid'
-            packed_word = 'Packed' if o['packed'] else 'Not packed'
-            paid_marker = '' if o['paid'] else ' <span class="marker-orange">unpaid</span>'
-            card.innerHTML = (
-                '<div class="order-number-amount">'
-                '<span class="order-number">{id}</span>'
-                '<span class="order-amount">{amount} rupees</span>'
-                '</div>'
-                '<ul class="order-detail">'
-                '<li><strong>Customer:</strong> {customer}</li>'
-                '<li><strong>Payment:</strong> {paid}{marker}</li>'
-                '<li><strong>Packing:</strong> {packed}</li>'
-                '</ul>'
-            ).format(
-                id=o['id'], amount=o['amount'], customer=o['customer'],
-                paid=paid_word, marker=paid_marker, packed=packed_word,
-            )
-            if not o['packed']:
-                btn = document.createElement('button')
-                btn.type = 'button'
-                btn.className = 'mark-packed'
-                cmd = 'mark {id} packed'.format(id=o['id'])
-                btn.textContent = 'Mark order {id} packed'.format(id=o['id'])
-                btn.setAttribute('data-cmd', cmd)
-                btn.addEventListener('click', create_proxy(_make_cmd_handler(cmd)))
-                card.appendChild(btn)
-            ul.appendChild(card)
-
-    # Drafts list
-    drafts_el = _get('drafts')
-    if drafts_el:
-        drafts_el.innerHTML = ''
-        if state['drafts']:
-            for d in state['drafts']:
-                li = document.createElement('li')
-                li.textContent = '{qty} × {item}'.format(qty=d['qty'], item=d['item'])
-                drafts_el.appendChild(li)
-        else:
-            li = document.createElement('li')
-            li.textContent = 'No restock drafts yet.'
-            drafts_el.appendChild(li)
-
-    # Confirm / Cancel buttons reflect whether a change is pending
-    pending = bool(state.get('pending'))
-    for bid in ['confirm', 'cancel']:
-        btn = _get(bid)
-        if btn:
-            btn.disabled = not pending
-
-    # Confirmation view shown while a change is pending
-    cv = _get('view-confirm')
-    pt = _get('previewText')
-    if state.get('pending'):
-        p = state['pending']
-        if p['type'] == 'pack':
-            o = next((x for x in state['orders'] if x['id'] == p['id']), None)
-            oid = p['id']
-            current = 'packed' if (o and o.get('packed')) else 'not packed'
-            pt.innerHTML = (
-                '<strong>Mark order {id} packed.</strong><br>'
-                'Current: {current}.<br>'
-                'New: packed.'
-            ).format(id=oid, current=current)
-        else:
-            pt.innerHTML = (
-                '<strong>Save restock draft.</strong><br>'
-                'Current: no draft saved.<br>'
-                'New: {qty} {item}.'
-            ).format(qty=p['qty'], item=p['item'])
-        cv.hidden = False
-    else:
-        cv.hidden = True
-
-
-def act(cmd):
-    """Run a command, re-render, announce the reply."""
-    global state
-    result = run(state, cmd, _get('private').checked if _get('private') else False)
-    state = result['state']
-    render()
-    announce(result['say'])
+        _get('voiceStatus').textContent = 'Microphone unavailable; typing works.'
 
 
 # --- Event handlers ---
 
-def _make_cmd_handler(cmd):
-    def handler(event):
-        act(cmd)
-    return create_proxy(handler)
+def _on_start(event):
+    global state, game_interval, best_score, sound_on
+    state = fresh_state()
+    try:
+        saved = window.localStorage.getItem('saathirush-best')
+        if saved is not None:
+            best_score = int(saved)
+    except Exception:
+        pass
+    sound_on = True
+    start_game(state, _now)
+    _get('howto').hidden = True
+    _get('hud').hidden = False
+    _get('orderPanel').hidden = False
+    _get('gameOver').hidden = True
+    _render_order()
+    _update_hud()
+    _next_order()
+    game_interval = window.setInterval(create_proxy(_tick), 100)
 
 
-def _on_form_submit(event):
-    event.preventDefault()
-    cmd_input = _get('command')
-    if cmd_input:
-        act(cmd_input.value)
-        cmd_input.value = ''
-        cmd_input.focus()
-
-
-def _on_stock_submit(event):
-    event.preventDefault()
-    act('restock {} {}'.format(_get('qty').value, _get('item').value))
-
-
-def _on_back_home(event):
-    if state.get('pending'):
-        act('cancel')
-    show_view('home')
-
-
-def _on_repeat(event):
-    t = last
-    status = _get('status')
-    if status:
-        status.textContent = ''
-    window.setTimeout(create_proxy(lambda _: announce(t)), 100)
-
-
-def _on_stop(event):
-    hush()
-    global rec
-    if rec:
-        try:
-            rec.abort()
-        except Exception:
-            pass
-
-
-def _on_speak_change(event):
-    if event.target.checked:
-        announce('Spoken replies on.')
-    else:
-        hush()
-
-
-def _on_reset(event):
-    global state
-    state = fresh()
-    render()
-    announce('Demo data reset.')
+def _on_replay(event):
+    _on_start(event)
 
 
 def _on_theme_toggle(event):
@@ -415,158 +275,76 @@ def _on_theme_toggle(event):
         btn.setAttribute('aria-pressed', 'true' if nxt == 'dark' else 'false')
         btn.textContent = 'Use light theme' if nxt == 'dark' else 'Use dark theme'
     try:
-        window.localStorage.setItem('screensaathi-theme', nxt)
+        window.localStorage.setItem('saathirush-theme', nxt)
     except Exception:
         pass
 
 
-def _on_mic_click(event):
-    global rec
-    hush()
-    if rec:
-        try:
-            rec.abort()
-        except Exception:
-            pass
-    if not SR:
-        announce('Voice input is not supported in this browser. Type commands or use the buttons.')
-        return
-    rec = SR.new()
-    rec.lang = 'en-IN'
-    heard = False
-    failed = False
-
-    def on_result(ev):
-        nonlocal heard
-        heard = True
-        act(ev.results[0][0].transcript)
-
-    def on_error(ev):
-        nonlocal failed
-        if ev.error == 'aborted':
-            return
-        failed = True
-        if ev.error in ('not-allowed', 'service-not-allowed'):
-            announce('Microphone permission was denied. Type your command, or allow the microphone in browser settings.')
-        else:
-            announce('Voice input failed ({}). Type your command instead.'.format(ev.error))
-
-    def on_end(_):
-        if not heard and not failed:
-            announce('I heard nothing. Try again or type your command.')
-
-    rec.onresult = create_proxy(on_result)
-    rec.onerror = create_proxy(on_error)
-    rec.onend = create_proxy(on_end)
-    try:
-        rec.start()
-        _get('status').textContent = 'Listening…'
-    except Exception:
-        announce('Voice input could not start. Type your command.')
-
-
-def show_view(name):
-    """Switch views; move focus to the new view's heading.
-
-    When a change is pending, the confirmation view is shown instead.
-    """
-    if state.get('pending') and name != 'confirm':
-        name = 'confirm'
-    for v in ['home', 'orders', 'restock', 'confirm']:
-        el = _get('view-' + v)
-        if el:
-            el.hidden = v != name
-    tabs = document.querySelectorAll('nav[aria-label="Views"] button')
-    for tab in tabs:
-        pressed = tab.getAttribute('data-view') == name and name != 'confirm'
-        tab.setAttribute('aria-pressed', 'true' if pressed else 'false')
-    heading = _get(name + '-heading')
-    if heading:
-        heading.focus()
-        heading.scrollIntoView({'block': 'nearest'})
-    render()
+def _on_toggle_sound(event):
+    global sound_on
+    cb = _get('muteSound')
+    sound_on = not cb.checked if cb else True
+    if not sound_on:
+        hush()
+        speaking = False
+        resume_timer(state, _now)
 
 
 # --- Wiring ---
 
 def _wire():
-    # View tabs
-    for tab in document.querySelectorAll('nav[aria-label="Views"] button'):
-        tab.addEventListener('click', create_proxy(lambda ev, t=tab: show_view(t.getAttribute('data-view'))))
-
-    # Back to Home (confirm view)
-    bh = _get('back-home')
-    if bh:
-        bh.addEventListener('click', create_proxy(_on_back_home))
-
-    # Command form
-    form = _get('cmdForm')
-    if form:
-        form.onsubmit = create_proxy(_on_form_submit)
-
-    # Restock form
-    sform = _get('stockForm')
-    if sform:
-        sform.onsubmit = create_proxy(_on_stock_submit)
-
-    # data-cmd buttons (order cards, header buttons)
-    for btn in document.querySelectorAll('[data-cmd]'):
-        btn.addEventListener('click', _make_cmd_handler(btn.getAttribute('data-cmd')))
-
-    # Confirm / Cancel in confirm view
-    cp = _get('confirmPending')
-    if cp:
-        cp.addEventListener('click', create_proxy(lambda ev: act('confirm')))
-    ccl = _get('cancelPending')
-    if ccl:
-        ccl.addEventListener('click', create_proxy(lambda ev: act('cancel')))
-
-    # Repeat / Stop (home)
-    rb = _get('repeat')
-    if rb:
-        rb.addEventListener('click', create_proxy(_on_repeat))
-    sb = _get('stop')
+    # Start / replay
+    sb = _get('startBtn')
     if sb:
-        sb.addEventListener('click', create_proxy(_on_stop))
+        sb.addEventListener('click', create_proxy(_on_start))
+    rb = _get('replayBtn')
+    if rb:
+        rb.addEventListener('click', create_proxy(_on_replay))
 
-    # Speak toggle
-    scb = _get('speak')
-    if scb:
-        scb.onchange = create_proxy(_on_speak_change)
+    # Serve / remove buttons
+    sv = _get('serveBtn')
+    if sv:
+        sv.addEventListener('click', create_proxy(lambda ev: _serve()))
+    rv = _get('removeBtn')
+    if rv:
+        rv.addEventListener('click', create_proxy(lambda ev: remove_last(state) or _render_order() or _update_hud()))
 
-    # Reset
-    rst = _get('reset')
-    if rst:
-        rst.addEventListener('click', create_proxy(_on_reset))
+    # Item buttons (tap)
+    for btn in document.querySelectorAll('.item-btn'):
+        btn.addEventListener('click', create_proxy(
+            lambda ev, k=btn.getAttribute('data-key'): (
+                add_item(state, k), _render_order(), _update_hud()
+            )
+        ))
 
-    # Theme toggle
+    # Keyboard
+    document.addEventListener('keydown', create_proxy(_on_keydown))
+
+    # Theme
     tt = _get('themeToggle')
     if tt:
         tt.addEventListener('click', create_proxy(_on_theme_toggle))
 
-    # Mic (one-shot)
-    mic = _get('mic')
+    # Mute sound
+    ms = _get('muteSound')
+    if ms:
+        ms.addEventListener('change', create_proxy(_on_toggle_sound))
+
+    # Listen-only toggle (re-renders order visibility)
+    lo = _get('listenOnly')
+    if lo:
+        lo.addEventListener('change', create_proxy(lambda ev: _render_order()))
+
+    # Mic (optional voice)
+    mic = _get('micBtn')
     if mic:
-        mic.addEventListener('click', create_proxy(_on_mic_click))
-
-    # Voice assistant toggle
-    ab = _get('assistant')
-    if ab:
-        ab.addEventListener('click', create_proxy(start_voice_assistant))
-    asb = _get('assistantStop')
-    if asb:
-        asb.addEventListener('click', create_proxy(stop_voice_assistant))
-
-    # Help text
-    help_el = _get('help')
-    if help_el:
-        help_el.textContent = HELP
+        mic.addEventListener('click', create_proxy(_start_mic))
 
 
 def _apply_theme():
     html = document.documentElement
     try:
-        saved = window.localStorage.getItem('screensaathi-theme')
+        saved = window.localStorage.getItem('saathirush-theme')
     except Exception:
         saved = None
     theme = saved if saved in ('system', 'dark', 'light') else 'system'
@@ -582,8 +360,10 @@ def main():
     _signal_ready()
     _apply_theme()
     _wire()
-    show_view('home')
-    announce('Ready. Type help, or use the buttons.')
+    _update_hud()
+    # Seed best score into HUD
+    _get('best').textContent = str(best_score)
+    _render_order()
 
 
 main()

@@ -1,228 +1,121 @@
-# Deterministic command logic: no network, no AI model, no browser imports.
-# Pure Python so it runs in the browser via PyScript/Pyodide and on the server
-# under unittest without any DOM dependency.
+"""Saathi Rush — deterministic game logic.
 
-import re
+Time (`now`) and randomness (`rng`) are passed in so tests are repeatable.
+No browser imports.
+"""
+
+import random
+
+# Four original items, mapped to keys 1-4.
+ITEMS = ['Bun', 'Patty', 'Cheese', 'Sauce']
 
 
-def fresh():
-    """Return a fresh demo state. Orders 104 to 107."""
+def fresh_state(seed=None, now=None):
+    """Create a new game state.
+
+    `seed` seeds the RNG for repeatable order generation.
+    `now` is a callable returning the current time in seconds (float).
+    """
     return {
-        'orders': [
-            {'id': 104, 'customer': 'Demo Customer A', 'amount': 450, 'paid': True, 'packed': False},
-            {'id': 105, 'customer': 'Demo Customer B', 'amount': 780, 'paid': False, 'packed': False},
-            {'id': 106, 'customer': 'Demo Customer C', 'amount': 220, 'paid': True, 'packed': True},
-            {'id': 107, 'customer': 'Demo Customer D', 'amount': 330, 'paid': False, 'packed': True},
-        ],
-        'drafts': [],
-        'pending': None,
+        'rng': random.Random(seed),
+        'now': now,
+        'score': 0,
+        'streak': 0,
+        'round_seconds': 60,
+        'round_start': None,
+        'pause_offset': 0.0,
+        'paused_since': None,
+        'order': [],
+        'tray': [],
+        'game_over': False,
+        'listen_only': False,
+        'best_score': 0,
+        'orders_served': 0,
     }
 
 
-HELP = (
-    'Say: read orders. Check payment 105 or check order 105. Unpaid orders. '
-    'Mark 104 packed. Restock 5 rice. Then confirm or cancel. Say repeat or stop.'
-)
-
-# Spoken digit words, including "oh" for zero as used in "one oh four".
-_DIGIT_WORDS = {
-    'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
-    'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
-    'oh': '0',
-}
-
-
-def _to_digits(text):
-    """Convert runs of spoken digit words to digits, e.g. 'one oh four' -> '104'."""
-    result = []
-    i = 0
-    words = text.split()
-    while i < len(words):
-        if words[i] in _DIGIT_WORDS:
-            digs = []
-            while i < len(words) and words[i] in _DIGIT_WORDS:
-                digs.append(_DIGIT_WORDS[words[i]])
-                i += 1
-            result.append(''.join(digs))
-        else:
-            result.append(words[i])
-            i += 1
-    return ' '.join(result)
+def start_game(state, now=None):
+    """Begin a new 60-second round with a fresh order."""
+    if now is not None:
+        state['now'] = now
+    state['score'] = 0
+    state['streak'] = 0
+    state['orders_served'] = 0
+    state['game_over'] = False
+    state['pause_offset'] = 0.0
+    state['paused_since'] = None
+    state['round_start'] = state['now']() if state['now'] else None
+    new_order(state, state['rng'])
 
 
-def normalize_command(text):
-    """Convert natural phrases into canonical commands.
-
-    Returns the canonical command string, the sentinel '__STOP_LISTENING__',
-    or None when the input is unclear.
-    """
-    t = text.lower().strip()
-    t = re.sub(r'[.,!?]', '', t)
-    t = _to_digits(t)
-    t = re.sub(r'\s+', ' ', t).strip()
-
-    if t in ('stop listening', 'stop voice', 'quit listening', 'stop assistant'):
-        return '__STOP_LISTENING__'
-
-    # A bare spoken number like "one oh four" -> "104".
-    if t.isdigit():
-        return t
-
-    if t in ('help', 'commands', 'what can i say', 'show help'):
-        return 'help'
-
-    if t in ('repeat', 'say again', 'repeat that', 'say it again'):
-        return 'repeat'
-
-    if t in ('confirm', 'okay', 'ok', 'yes', 'apply it', 'go ahead'):
-        return 'confirm'
-
-    if t in ('cancel', 'never mind', 'forget it', 'abort', 'stop that'):
-        return 'cancel'
-
-    if t in ('read orders', 'show orders', 'list orders', 'orders',
-             'what orders', 'show me orders'):
-        return 'read orders'
-
-    if t in ('unpaid orders', 'show unpaid', 'show unpaid orders',
-             'which orders are unpaid', 'unpaid', 'unpaid order'):
-        return 'unpaid orders'
-
-    # "is order 105 paid" / "check order 105" / "payment of order 105"
-    m = re.match(r'^(?:is|check|payment of|payment for)\s*order\s*(\d+)\s*(paid)?$', t)
-    if m:
-        return 'check order ' + m.group(1)
-    m = re.match(r'^(?:check payment|check order)\s+(\d+)$', t)
-    if m:
-        return 'check order ' + m.group(1)
-
-    # "mark 104 packed" / "pack order 104" / "mark order 104 packed"
-    m = re.match(r'^(?:mark|pack|set)(?: order)?\s+(\d+)\s*(packed)?$', t)
-    if m:
-        return 'mark ' + m.group(1) + ' packed'
-
-    # "restock 5 rice"
-    m = re.match(r'^(?:restock|order|save draft)\s+(\d+)\s+(.+)$', t)
-    if m:
-        return 'restock ' + m.group(1) + ' ' + m.group(2)
-
-    return None
+def new_order(state, rng=None):
+    """Generate a random customer order (1-4 items) and clear the tray."""
+    if rng is None:
+        rng = state['rng']
+    count = rng.randint(1, 4)
+    state['order'] = [ITEMS[rng.randint(0, 3)] for _ in range(count)]
+    state['tray'] = []
 
 
-def describe(o, priv=False):
-    """Describe one order. Names and amounts are left out unless priv is True."""
-    base = "Order {id}: {paid}, {packed}.".format(
-        id=o['id'],
-        paid='paid' if o['paid'] else 'not paid',
-        packed='packed' if o['packed'] else 'not packed',
-    )
-    if priv:
-        return "Order {id}: {customer}, {amount} rupees, {paid}, {packed}.".format(
-            id=o['id'],
-            customer=o['customer'],
-            amount=o['amount'],
-            paid='paid' if o['paid'] else 'not paid',
-            packed='packed' if o['packed'] else 'not packed',
-        )
-    return base
+def add_item(state, key):
+    """Add the item for key 1-4 to the tray."""
+    idx = int(key) - 1
+    if 0 <= idx < len(ITEMS):
+        state['tray'].append(ITEMS[idx])
 
 
-STOP_LISTENING = '__STOP_LISTENING__'
+def remove_last(state):
+    """Remove the last item from the tray."""
+    if state['tray']:
+        state['tray'].pop()
 
 
-def run(state, input_str, priv=False):
-    """Run one command against state. Returns {'state': ..., 'say': ...}.
+def serve(state, rng=None):
+    """Serve the tray. Returns True if it matches the order exactly."""
+    if rng is None:
+        rng = state['rng']
+    correct = list(state['tray']) == list(state['order'])
+    if correct:
+        state['score'] += 10 + state['streak'] * 2
+        state['streak'] += 1
+    else:
+        state['streak'] = 0
+    state['orders_served'] += 1
+    new_order(state, rng)
+    return correct
 
-    If the input is the stop-listening sentinel, the say value is
-    STOP_LISTENING and state is unchanged.
-    """
-    t = str(input_str).lower()
-    t = re.sub(r'[.,!?]', '', t).strip()
 
-    def out(say, s=None):
-        if s is None:
-            s = state
-        return {'state': s, 'say': say}
+def pause_timer(state, now=None):
+    """Pause the round timer (e.g. while an order is spoken)."""
+    if state.get('paused_since') is None and now is not None:
+        state['paused_since'] = now()
 
-    # Natural-language phrase normalization.
-    canonical = normalize_command(t)
-    if canonical == STOP_LISTENING:
-        return {'state': state, 'say': STOP_LISTENING}
-    if canonical is None:
-        return out('I did not understand. Say help to hear the commands.')
-    t = canonical
 
-    if t == 'confirm':
-        p = state.get('pending')
-        if not p:
-            return out('There is nothing to confirm.')
-        next_state = dict(state)
-        next_state['pending'] = None
-        if p['type'] == 'pack':
-            next_state['orders'] = [
-                {**o, 'packed': True} if o['id'] == p['id'] else o
-                for o in state['orders']
-            ]
-        else:
-            next_state['drafts'] = list(state['drafts']) + [{'item': p['item'], 'qty': p['qty']}]
-        return out('Confirmed. Demo data updated.', next_state)
+def resume_timer(state, now=None):
+    """Resume the round timer and bank the paused time."""
+    if state.get('paused_since') is not None and now is not None:
+        state['pause_offset'] = state.get('pause_offset', 0.0) + (now() - state['paused_since'])
+        state['paused_since'] = None
 
-    if t == 'cancel':
-        if state.get('pending'):
-            return out('Cancelled. Nothing changed.', {**state, 'pending': None})
-        return out('There is nothing to cancel.', {**state, 'pending': None})
 
-    # Any other command drops a pending change, so a later "confirm" cannot
-    # apply a stale one.
-    clean = {**state, 'pending': None}
-    note = 'Earlier change cancelled. ' if state.get('pending') else ''
+def time_remaining(state):
+    """Seconds left in the round. Freezes while paused."""
+    if state['game_over']:
+        return 0
+    if state['round_start'] is None or state['now'] is None:
+        return state['round_seconds']
+    if state.get('paused_since') is not None:
+        elapsed = state['paused_since'] - state['round_start'] - state.get('pause_offset', 0.0)
+    else:
+        elapsed = state['now']() - state['round_start'] - state.get('pause_offset', 0.0)
+    return max(0, state['round_seconds'] - elapsed)
 
-    def reply(say, s=None):
-        if s is None:
-            s = clean
-        return out(note + say, s)
 
-    if t == 'help':
-        return reply(HELP)
+def is_game_over(state):
+    return state['game_over'] or time_remaining(state) <= 0
 
-    if t == 'read orders':
-        return reply(' '.join(describe(o, priv) for o in state['orders']))
 
-    if t == 'unpaid orders':
-        u = [o for o in state['orders'] if not o['paid']]
-        if u:
-            return reply(' '.join(describe(o, priv) for o in u))
-        return reply('No unpaid orders.')
-
-    m = re.match(r'^(?:check payment|check order|mark)(?: order)? (\d+)( packed)?$', t)
-    if m:
-        oid = int(m.group(1))
-        o = next((x for x in state['orders'] if x['id'] == oid), None)
-        if not o:
-            return reply('Order {oid} was not found. Say read orders to hear the numbers.'.format(oid=oid))
-        if t.startswith('check'):
-            return reply(describe(o, priv))
-        if not m.group(2):
-            return reply('To pack it, say: mark {oid} packed.'.format(oid=oid))
-        if o['packed']:
-            return reply('Order {oid} is already packed.'.format(oid=oid))
-        warning = '' if o['paid'] else 'Warning: it is not paid. '
-        return reply(
-            'Preview: mark order {oid} as packed. {warning}Say confirm or cancel.'.format(oid=oid, warning=warning),
-            {**clean, 'pending': {'type': 'pack', 'id': oid}},
-        )
-
-    m = re.match(r'^restock (\d+) (.+)$', t)
-    if m:
-        qty = int(m.group(1))
-        item = m.group(2).strip()
-        if qty < 1 or qty > 999 or not item:
-            return reply('Enter an item and a quantity from 1 to 999.')
-        return reply(
-            'Preview: save a restock draft for {qty} {item}. Nothing is sent. Say confirm or cancel.'.format(
-                qty=qty, item=item
-            ),
-            {**clean, 'pending': {'type': 'draft', 'item': item, 'qty': qty}},
-        )
-
-    return reply('I did not understand. Say help to hear the commands.')
+def end_round(state):
+    state['game_over'] = True
+    if state['score'] > state['best_score']:
+        state['best_score'] = state['score']
