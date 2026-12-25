@@ -12,7 +12,7 @@ import unittest
 from core import (
     fresh_state, start_game, new_order, add_item, remove_last, serve,
     pause_timer, resume_timer, time_remaining, is_game_over, end_round,
-    ITEMS,
+    difficulty_for_streak, ITEMS,
 )
 
 
@@ -180,6 +180,92 @@ class CoreTests(unittest.TestCase):
         state['best_score'] = 30
         end_round(state)
         self.assertEqual(state['best_score'], 30)
+
+
+class DifficultyTests(unittest.TestCase):
+
+    def test_difficulty_starts_at_1(self):
+        state = fresh_state()
+        self.assertEqual(state['difficulty'], 1)
+
+    def test_difficulty_for_streak_values(self):
+        self.assertEqual(difficulty_for_streak(0), 1)
+        self.assertEqual(difficulty_for_streak(1), 2)
+        self.assertEqual(difficulty_for_streak(2), 3)
+        self.assertEqual(difficulty_for_streak(3), 4)
+        self.assertEqual(difficulty_for_streak(100), 4)  # capped
+
+    def test_order_length_scales_with_difficulty(self):
+        # difficulty 1 (streak 0): orders are 1-2 items
+        state = fresh_state(seed=42)
+        state['streak'] = 0
+        counts = []
+        for _ in range(60):
+            new_order(state)
+            counts.append(len(state['order']))
+        self.assertTrue(all(1 <= c <= 2 for c in counts), counts)
+        self.assertTrue(any(c == 2 for c in counts))
+
+        # difficulty 4 (streak 5): orders are 3-4 items
+        state = fresh_state(seed=42)
+        state['streak'] = 5
+        counts = []
+        for _ in range(60):
+            new_order(state)
+            counts.append(len(state['order']))
+        self.assertTrue(all(3 <= c <= 4 for c in counts), counts)
+        self.assertTrue(any(c == 4 for c in counts))
+
+    def test_start_game_resets_difficulty(self):
+        clock = FakeClock(100.0)
+        state = fresh_state(seed=7, now=clock)
+        state['streak'] = 5
+        state['difficulty'] = 4
+        state['score'] = 999
+        start_game(state, clock)
+        self.assertEqual(state['difficulty'], 1)
+        self.assertEqual(state['streak'], 0)
+        self.assertEqual(state['score'], 0)
+
+    def test_serve_raises_difficulty_with_streak(self):
+        state = fresh_state(seed=1)
+        state['order'] = ['Bun']
+        state['tray'] = ['Bun']
+        self.assertEqual(state['difficulty'], 1)
+        serve(state)
+        self.assertEqual(state['streak'], 1)
+        self.assertEqual(state['difficulty'], 2)  # streak 1 -> level 2
+
+    def test_wrong_serve_resets_difficulty(self):
+        state = fresh_state(seed=1)
+        state['streak'] = 5
+        state['difficulty'] = 4
+        state['order'] = ['Bun']
+        state['tray'] = ['Patty']  # wrong
+        serve(state)
+        self.assertEqual(state['streak'], 0)
+        self.assertEqual(state['difficulty'], 1)  # reset to level 1
+
+    def test_game_over_when_forced(self):
+        state = fresh_state()
+        state['game_over'] = True
+        self.assertTrue(is_game_over(state))
+
+    def test_end_round_marks_game_over(self):
+        state = fresh_state()
+        end_round(state)
+        self.assertTrue(state['game_over'])
+
+    def test_order_never_exceeds_four_items(self):
+        # Across all difficulty levels, orders stay within 1-4 items.
+        state = fresh_state(seed=99)
+        for streak in range(0, 10):
+            state['streak'] = streak
+            for _ in range(20):
+                new_order(state)
+                self.assertGreaterEqual(len(state['order']), 1)
+                self.assertLessEqual(len(state['order']), 4)
+                self.assertTrue(all(i in ITEMS for i in state['order']))
 
 
 if __name__ == '__main__':

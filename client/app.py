@@ -81,6 +81,7 @@ def speak(text):
 def _update_hud():
     _get('score').textContent = str(state['score'])
     _get('streak').textContent = str(state['streak'])
+    _get('difficulty').textContent = str(state.get('difficulty', 1))
     _get('best').textContent = str(best_score)
     tr = time_remaining(state)
     _get('timer').textContent = str(int(tr))

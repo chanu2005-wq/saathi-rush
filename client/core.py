@@ -10,6 +10,16 @@ import random
 ITEMS = ['Bun', 'Patty', 'Cheese', 'Sauce']
 
 
+def difficulty_for_streak(streak):
+    """Map a serving streak to a difficulty level, capped at 4.
+
+    Rising streak raises order complexity (more items to pack in the same
+    60 seconds), which is the serve-window pressure. Never breaks the
+    1-4 item tray / keys 1-4 mechanics.
+    """
+    return min(4, 1 + int(streak))
+
+
 def fresh_state(seed=None, now=None):
     """Create a new game state.
 
@@ -21,6 +31,7 @@ def fresh_state(seed=None, now=None):
         'now': now,
         'score': 0,
         'streak': 0,
+        'difficulty': 1,
         'round_seconds': 60,
         'round_start': None,
         'pause_offset': 0.0,
@@ -35,11 +46,13 @@ def fresh_state(seed=None, now=None):
 
 
 def start_game(state, now=None):
-    """Begin a new 60-second round with a fresh order."""
+    """Begin a new 60-second round with a fresh order. Replay resets
+    score, streak and difficulty back to the start."""
     if now is not None:
         state['now'] = now
     state['score'] = 0
     state['streak'] = 0
+    state['difficulty'] = 1
     state['orders_served'] = 0
     state['game_over'] = False
     state['pause_offset'] = 0.0
@@ -49,10 +62,24 @@ def start_game(state, now=None):
 
 
 def new_order(state, rng=None):
-    """Generate a random customer order (1-4 items) and clear the tray."""
+    """Generate a random customer order and clear the tray.
+
+    Order length scales with difficulty: higher streaks produce longer
+    orders, so players must pack more items within the same round time.
+    The item count always stays within 1-4.
+    """
     if rng is None:
         rng = state['rng']
-    count = rng.randint(1, 4)
+    level = difficulty_for_streak(state['streak'])
+    state['difficulty'] = level
+    if level == 1:
+        count = rng.randint(1, 2)
+    elif level == 2:
+        count = rng.randint(1, 3)
+    elif level == 3:
+        count = rng.randint(2, 4)
+    else:  # level 4
+        count = rng.randint(3, 4)
     state['order'] = [ITEMS[rng.randint(0, 3)] for _ in range(count)]
     state['tray'] = []
 
