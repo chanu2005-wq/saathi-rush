@@ -12,6 +12,7 @@ Saathi Rush is a one-screen, keyboard-first mini game for an event booth. A cust
 - Python 3 standard library only (no frameworks)
 - PyScript 2026.7.3 / Pyodide (runs Python in the browser)
 - Web Speech API (optional voice input + output)
+- Google Fonts (Atkinson Hyperlegible 400/700, Spline Sans Mono 500)
 
 ## Accessibility
 - Keyboard playable: 1–4 add items, Enter serves, Backspace removes last
@@ -42,9 +43,12 @@ No install step. The client also works on static hosting (GitHub Pages) — PySc
 
 ## Submission readiness
 - [x] MIT LICENSE at repo root
-- [x] README with run instructions (note: references legacy ScreenSaathi demo text; test command says `discover tests` but directory is `test`)
-- [x] No `.idea`, `.junie`, or `.air` artifacts
-- [x] Git history clean on `main` (fast-forward merge from `saathi-rush`)
-- [ ] Update README for Saathi Rush (game, not the old order-demo)
-- [ ] Fix test command directory name (`tests` → `test`)
-- [ ] Create AI_SHOWCASE.md (this file)
+- [x] README with Saathi Rush run instructions and correct test command (`discover -s test`)
+- [x] No `.idea`, `.junie`, or `.air` artifacts (none created; none used)
+- [x] `vercel.json` at repo root with `rootDirectory: "client"`
+- [x] `saathi-rush-logo.svg` copied into `client/assets/` for static hosting
+- [x] Google Fonts `<link>` added so Atkinson Hyperlegible and Spline Sans Mono actually load
+- [x] Git history clean on `main`
+
+### JetBrains / IDE tooling
+No `.idea/`, `.junie/`, or `.air/` directories exist in the repository, and no JetBrains IDE-specific configurations were created or used. Development checks were performed using standard command-line tools (Python, unittest, py_compile) and a real browser; no JetBrains IDE / Air / Junie workflow was part of the build or test process.

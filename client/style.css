@@ -295,3 +295,11 @@ button[type="submit"] { min-width: auto; }
   body { padding: 32px; }
   main { max-width: 672px; margin: 0 auto; }
 }
+
+/* --- Logo --- */
+header .logo {
+  width: 140px;
+  height: auto;
+  display: block;
+  margin: 0 0 10px 0;
+}
