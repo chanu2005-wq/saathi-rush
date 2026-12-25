@@ -167,6 +167,19 @@ class CoreTests(unittest.TestCase):
         resume_timer(state, clock)  # bank 100s of pause
         self.assertEqual(time_remaining(state), 50)
 
+    def test_timer_expiry_game_over_preserves_best_score(self):
+        clock = FakeClock(100.0)
+        state = fresh_state(now=clock)
+        start_game(state, clock)
+        clock.advance(70.0)  # time expires (60s round)
+        self.assertEqual(time_remaining(state), 0)
+        self.assertTrue(is_game_over(state))
+        state['score'] = 100
+        state['best_score'] = 40
+        end_round(state)
+        self.assertTrue(state['game_over'])
+        self.assertEqual(state['best_score'], 100)
+
     def test_end_round_updates_best_score(self):
         state = fresh_state()
         state['score'] = 50
