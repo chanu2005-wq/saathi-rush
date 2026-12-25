@@ -4,6 +4,15 @@ Game logic lives in client/core.py (pure Python, no browser imports, time and
 randomness passed in). This file handles DOM rendering, keyboard input (1-4,
 Enter, Backspace), optional voice recognition, speech synthesis for reading
 orders, localStorage best score, and the 60-second round timer.
+
+Voice hardening:
+  * A monotonic `round_token` invalidates stale speech-recognition and
+    speech-synthesis callbacks across orders, rounds, difficulty/streak
+    changes, mute toggles, and Replay.
+  * Only final recognition transcripts are acted on (no partial/double
+    serving); the mic stays off while the app speaks.
+  * Timer pauses while an order is spoken and resumes when it ends (or when
+    muted).
 """
 
 import time as _time_mod
@@ -12,7 +21,8 @@ from js import document, window, SpeechSynthesisUtterance
 from pyodide.ffi import create_proxy
 
 # core.py is loaded before app.py (see index.html) and both run in PyScript's
-# shared __main__ namespace, so fresh_state/start_game/serve/etc. are globals here.
+# shared __main__ namespace, so fresh_state/start_game/serve/etc. and
+# normalize_transcript/classify_voice_command are globals here.
 
 # --- Browser APIs ---
 synth = window.speechSynthesis
@@ -21,9 +31,15 @@ SR = window.SpeechRecognition or window.webkitSpeechRecognition
 # --- Module state ---
 state = fresh_state()
 game_interval = None
-speaking = False
 best_score = 0
 sound_on = True
+
+# Monotonic token that invalidates stale speech callbacks. Bumped on new
+# rounds, new orders, game over, mute toggles, and Replay so that a callback
+# from a superseded utterance or recognition session never mutates state.
+round_token = 0
+speaking_token = None   # token of the in-flight utterance (None when silent)
+listening_token = None  # token of the in-flight recognition session
 
 
 def _get(id_):
@@ -32,6 +48,13 @@ def _get(id_):
 
 def _now():
     return _time_mod.time()
+
+
+def _bump_token():
+    """Advance the monotonic token, invalidating all in-flight speech callbacks."""
+    global round_token
+    round_token += 1
+    return round_token
 
 
 def _signal_ready():
@@ -45,6 +68,7 @@ def _signal_ready():
 # --- Sound / speech ---
 
 def hush():
+    """Cancel all in-flight synthesis without touching tokens."""
     try:
         if synth:
             synth.cancel()
@@ -54,26 +78,40 @@ def hush():
 
 def speak(text):
     """Speak text via synthesis. Pauses the timer while speaking; the mic
-    stays off for the whole duration so the app never hears itself."""
-    global speaking
+    stays off for the whole duration so the app never hears itself.
+
+    The callback only resumes the timer if its utterance token is still
+    current, so a stale callback from a muted/replayed round cannot resume a
+    timer that was already resumed elsewhere.
+    """
+    global speaking_token
     if not sound_on:
         return
     hush()
-    speaking = True
+    token = _bump_token()
+    speaking_token = token
     pause_timer(state, _now)
     utt = SpeechSynthesisUtterance.new(text)
 
     def on_end(_):
-        global speaking
-        speaking = False
+        global speaking_token
+        if speaking_token != token:
+            return  # stale callback from a superseded utterance
+        speaking_token = None
         resume_timer(state, _now)
 
     utt.onend = create_proxy(on_end)
     try:
         synth.speak(utt)
     except Exception:
-        speaking = False
+        speaking_token = None
         resume_timer(state, _now)
+
+
+def _stop_mic():
+    """Abort the in-flight recognition session and clear its token."""
+    global listening_token
+    listening_token = None
 
 
 # --- Game rendering ---
@@ -116,9 +154,33 @@ def _next_order():
     speak('Order: ' + order_text + '.')
 
 
+def _apply_voice_action(action):
+    """Apply a classified voice command action to game state.
+
+    Returns True if an action was applied, False if unclear.
+    """
+    if not action:
+        return False
+    kind = action[0]
+    if kind == 'add' and len(action) == 2:
+        add_item(state, action[1])
+    elif kind == 'serve':
+        _serve()
+        return True
+    elif kind == 'remove':
+        remove_last(state)
+    elif kind == 'stop_listening':
+        _stop_mic()
+        _get('voiceStatus').textContent = 'Voice input stopped.'
+        return True
+    _render_order()
+    _update_hud()
+    return True
+
+
 def _serve():
     """Serve the current tray, score it, and move to the next order."""
-    if state['game_over'] or speaking:
+    if state['game_over'] or speaking_token is not None:
         return
     serve(state)
     state['tray'] = []
@@ -131,7 +193,7 @@ def _serve():
 
 
 def _game_over():
-    global game_interval, best_score
+    global game_interval, best_score, speaking_token, listening_token
     if game_interval is not None:
         try:
             window.clearInterval(game_interval)
@@ -139,6 +201,10 @@ def _game_over():
             pass
         game_interval = None
     hush()
+    _stop_mic()
+    speaking_token = None
+    listening_token = None
+    _bump_token()  # invalidate any stale callbacks from this round
     end_round(state)
     if state['score'] > best_score:
         best_score = state['score']
@@ -169,7 +235,7 @@ def _tick(_=None):
 # --- Keyboard ---
 
 def _on_keydown(ev):
-    if state['game_over'] or speaking:
+    if state['game_over'] or speaking_token is not None:
         return
     key = ev.key
     if key in ('1', '2', '3', '4'):
@@ -187,47 +253,78 @@ def _on_keydown(ev):
 # --- Voice recognition (optional) ---
 
 def _start_mic(event):
-    if state['game_over'] or speaking or not SR:
+    if state['game_over'] or speaking_token is not None or not SR:
         return
     hush()
+    _stop_mic()
+    token = _bump_token()
+    listening_token = token
     rec = SR.new()
     rec.lang = 'en-IN'
-    heard = False
+    heard = [False]
 
     def on_result(ev):
-        nonlocal heard
-        heard = True
+        if listening_token != token:
+            return  # stale session
+        # Only act on final transcripts, never partials.
+        try:
+            is_final = bool(ev.results[0].isFinal)
+        except Exception:
+            is_final = True
+        if not is_final:
+            return
         transcript = ev.results[0][0].transcript
+        heard[0] = True
         _get('voiceStatus').textContent = 'Heard: ' + transcript
-        if rec:
-            try:
-                rec.abort()
-            except Exception:
-                pass
-        tl = transcript.lower().strip()
-        # Map voice to game actions
-        if tl in ('one', '1'):
-            add_item(state, 1)
-        elif tl in ('two', '2'):
-            add_item(state, 2)
-        elif tl in ('three', '3'):
-            add_item(state, 3)
-        elif tl in ('four', '4'):
-            add_item(state, 4)
-        elif tl in ('serve', 'enter', 'done'):
-            _serve()
-        elif tl in ('backspace', 'remove', 'undo', 'delete'):
-            remove_last(state)
-        _render_order()
-        _update_hud()
+        try:
+            rec.abort()
+        except Exception:
+            pass
+        listening_token = None
+        action = classify_voice_command(transcript)
+        if action:
+            _apply_voice_action(action)
+        else:
+            _get('voiceStatus').textContent = (
+                'Unclear: "' + transcript + '" — try keys 1–4, Enter, Backspace.'
+            )
 
     def on_error(ev):
-        if ev.error != 'aborted':
-            _get('voiceStatus').textContent = 'Voice unavailable; use taps or keys.'
+        if listening_token != token:
+            return  # stale session
+        listening_token = None
+        name = getattr(ev, 'error', '') or ''
+        if name == 'aborted':
+            return  # expected when we abort or mute
+        if name in ('not-allowed', 'service-not-allowed'):
+            _get('voiceStatus').textContent = (
+                'Microphone permission denied. Typing and taps always work.'
+            )
+        elif name == 'no-speech':
+            _get('voiceStatus').textContent = (
+                'No speech heard. Tap or use keys 1–4, Enter, Backspace.'
+            )
+        elif name == 'audio-capture':
+            _get('voiceStatus').textContent = (
+                'Microphone unavailable. Typing and taps always work.'
+            )
+        elif name == 'network':
+            _get('voiceStatus').textContent = (
+                'Voice service unreachable. Typing and taps always work.'
+            )
+        else:
+            _get('voiceStatus').textContent = (
+                'Voice error (' + str(name) + '). Typing and taps always work.'
+            )
 
     def on_end(_):
-        if not heard and not state['game_over']:
-            pass  # silent, just stop listening
+        if listening_token != token:
+            return  # stale session
+        listening_token = None
+        if not heard[0] and not state['game_over']:
+            _get('voiceStatus').textContent = (
+                'No speech heard. Tap or use keys 1–4, Enter, Backspace.'
+            )
 
     rec.onresult = create_proxy(on_result)
     rec.onerror = create_proxy(on_error)
@@ -235,13 +332,18 @@ def _start_mic(event):
     try:
         rec.start()
     except Exception:
+        listening_token = None
         _get('voiceStatus').textContent = 'Microphone unavailable; typing works.'
 
 
 # --- Event handlers ---
 
 def _on_start(event):
-    global state, game_interval, best_score, sound_on
+    global state, game_interval, best_score, speaking_token, listening_token
+    hush()
+    _stop_mic()
+    speaking_token = None
+    listening_token = None
     state = fresh_state()
     try:
         saved = window.localStorage.getItem('saathirush-best')
@@ -250,6 +352,7 @@ def _on_start(event):
     except Exception:
         pass
     sound_on = True
+    _bump_token()  # new round: invalidate stale callbacks
     start_game(state, _now)
     _get('howto').hidden = True
     _get('hud').hidden = False
@@ -282,12 +385,15 @@ def _on_theme_toggle(event):
 
 
 def _on_toggle_sound(event):
-    global sound_on
+    global sound_on, speaking_token, listening_token
     cb = _get('muteSound')
     sound_on = not cb.checked if cb else True
+    hush()
+    _stop_mic()
+    speaking_token = None
+    listening_token = None
+    _bump_token()  # mute toggle: invalidate stale callbacks
     if not sound_on:
-        hush()
-        speaking = False
         resume_timer(state, _now)
 
 

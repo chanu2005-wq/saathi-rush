@@ -12,7 +12,8 @@ import unittest
 from core import (
     fresh_state, start_game, new_order, add_item, remove_last, serve,
     pause_timer, resume_timer, time_remaining, is_game_over, end_round,
-    difficulty_for_streak, ITEMS,
+    difficulty_for_streak, normalize_transcript, classify_voice_command,
+    ITEMS,
 )
 
 
@@ -266,6 +267,70 @@ class DifficultyTests(unittest.TestCase):
                 self.assertGreaterEqual(len(state['order']), 1)
                 self.assertLessEqual(len(state['order']), 4)
                 self.assertTrue(all(i in ITEMS for i in state['order']))
+
+
+class VoiceCommandTests(unittest.TestCase):
+
+    def test_normalize_transcript_lowercases_and_strips(self):
+        self.assertEqual(normalize_transcript('  One, Two!  '), '1 2')
+        self.assertEqual(normalize_transcript('STOP Listening.'), 'stop listening')
+
+    def test_normalize_transcript_spoken_digits(self):
+        self.assertEqual(normalize_transcript('one oh four'), '1 0 4')
+        self.assertEqual(normalize_transcript('zero one two three four'), '0 1 2 3 4')
+        self.assertEqual(normalize_transcript('four oh one'), '4 0 1')
+
+    def test_normalize_transcript_empty(self):
+        self.assertEqual(normalize_transcript(''), '')
+        self.assertEqual(normalize_transcript('   '), '')
+
+    def test_classify_add_item(self):
+        self.assertEqual(classify_voice_command('one'), ('add', 1))
+        self.assertEqual(classify_voice_command('2'), ('add', 2))
+        self.assertEqual(classify_voice_command('three'), ('add', 3))
+        self.assertEqual(classify_voice_command('4'), ('add', 4))
+        self.assertEqual(classify_voice_command('add one'), ('add', 1))
+        self.assertEqual(classify_voice_command('pack two'), ('add', 2))
+        self.assertEqual(classify_voice_command('get three'), ('add', 3))
+        self.assertEqual(classify_voice_command('need four'), ('add', 4))
+        self.assertEqual(classify_voice_command('item 1'), ('add', 1))
+
+    def test_classify_serve(self):
+        self.assertEqual(classify_voice_command('serve'), ('serve',))
+        self.assertEqual(classify_voice_command('enter'), ('serve',))
+        self.assertEqual(classify_voice_command('done'), ('serve',))
+        self.assertEqual(classify_voice_command('okay'), ('serve',))
+        self.assertEqual(classify_voice_command('ok'), ('serve',))
+        self.assertEqual(classify_voice_command('yes'), ('serve',))
+
+    def test_classify_remove(self):
+        self.assertEqual(classify_voice_command('remove'), ('remove',))
+        self.assertEqual(classify_voice_command('backspace'), ('remove',))
+        self.assertEqual(classify_voice_command('undo'), ('remove',))
+        self.assertEqual(classify_voice_command('delete'), ('remove',))
+        self.assertEqual(classify_voice_command('remove last'), ('remove',))
+        self.assertEqual(classify_voice_command('clear last'), ('remove',))
+
+    def test_classify_stop_listening(self):
+        self.assertEqual(classify_voice_command('stop listening'), ('stop_listening',))
+        self.assertEqual(classify_voice_command('stop voice'), ('stop_listening',))
+        self.assertEqual(classify_voice_command('stop'), ('stop_listening',))
+        self.assertEqual(classify_voice_command('quit listening'), ('stop_listening',))
+
+    def test_classify_ambiguous_and_empty(self):
+        self.assertIsNone(classify_voice_command(''))
+        self.assertIsNone(classify_voice_command('   '))
+        self.assertIsNone(classify_voice_command('blah blah xyzzy'))
+        self.assertIsNone(classify_voice_command('five'))
+        self.assertIsNone(classify_voice_command('order fifteen'))
+        self.assertIsNone(classify_voice_command('please'))
+        self.assertIsNone(classify_voice_command('add zero'))
+
+    def test_classify_punctuation_and_case_insensitive(self):
+        self.assertEqual(classify_voice_command('ONE!'), ('add', 1))
+        self.assertEqual(classify_voice_command('Serve,'), ('serve',))
+        self.assertEqual(classify_voice_command('Stop Listening.'), ('stop_listening',))
+        self.assertEqual(classify_voice_command('Add   three'), ('add', 3))
 
 
 if __name__ == '__main__':

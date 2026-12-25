@@ -5,9 +5,16 @@ No browser imports.
 """
 
 import random
+import re
 
 # Four original items, mapped to keys 1-4.
 ITEMS = ['Bun', 'Patty', 'Cheese', 'Sauce']
+
+# Spoken digit words expanded to digits for deterministic command parsing.
+_DIGIT_WORDS = {
+    'zero': '0', 'oh': '0',
+    'one': '1', 'two': '2', 'three': '3', 'four': '4',
+}
 
 
 def difficulty_for_streak(streak):
@@ -18,6 +25,57 @@ def difficulty_for_streak(streak):
     1-4 item tray / keys 1-4 mechanics.
     """
     return min(4, 1 + int(streak))
+
+
+def normalize_transcript(text):
+    """Normalize a voice transcript for deterministic command parsing.
+
+    Lowercases, strips punctuation, expands spoken digit words (one→1,
+    oh→0, etc.), and collapses whitespace. Pure and side-effect free so it
+    can be tested without a browser or microphone.
+    """
+    t = str(text).lower().strip()
+    t = re.sub(r'[.,!?]', '', t)
+    words = []
+    for w in t.split():
+        words.append(_DIGIT_WORDS.get(w, w))
+    return ' '.join(words)
+
+
+def classify_voice_command(text):
+    """Classify a normalized voice transcript into a deterministic game action.
+
+    Returns a tuple, or None when the transcript is unclear:
+      ('add', n)        add item n (1-4) to the tray
+      ('serve',)        serve the current tray
+      ('remove',)       remove the last item from the tray
+      ('stop_listening',) stop voice recognition
+      None              unclear / not understood
+    """
+    t = normalize_transcript(text)
+    if not t:
+        return None
+
+    if t in ('stop listening', 'stop voice', 'quit listening',
+             'stop assistant', 'stop'):
+        return ('stop_listening',)
+
+    if t in ('serve', 'enter', 'done', 'submit', 'okay', 'ok', 'yes'):
+        return ('serve',)
+
+    if t in ('backspace', 'remove', 'undo', 'delete', 'remove last',
+             'clear last', 'clear'):
+        return ('remove',)
+
+    # Single digit item: "one", "1", "add one", "pack one", etc.
+    m = re.match(r'^(?:add|pack|get|take|need|item)\s+([1-4])$', t)
+    if m:
+        return ('add', int(m.group(1)))
+    m = re.match(r'^([1-4])$', t)
+    if m:
+        return ('add', int(m.group(1)))
+
+    return None
 
 
 def fresh_state(seed=None, now=None):
