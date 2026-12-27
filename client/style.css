@@ -279,6 +279,64 @@ button[type="submit"] { min-width: auto; }
 .heard { font-size: 16px; min-height: 20px; margin: 8px 0 0 0; }
 .hint { font-size: 15px; color: var(--border); margin: 8px 0 16px 0; }
 
+/* From Uiverse.io by andrew-demchenk0 */
+.rush-check {
+  --input-focus: #2d8cf0;
+  --input-out-of-focus: #ccc;
+  --bg-color: #fff;
+  --bg-color-alt: #666;
+  --main-color: #323232;
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.rush-check input {
+  position: absolute;
+  opacity: 0;
+}
+.rush-check .checkmark {
+  width: 30px;
+  height: 30px;
+  position: relative;
+  top: 0;
+  left: 0;
+  border: 2px solid var(--main-color);
+  border-radius: 5px;
+  box-shadow: 4px 4px var(--main-color);
+  background-color: var(--input-out-of-focus);
+  transition: all 0.3s;
+}
+.rush-check input:checked ~ .checkmark {
+  background-color: var(--input-focus);
+}
+.rush-check .checkmark:after {
+  content: "";
+  width: 7px;
+  height: 15px;
+  position: absolute;
+  top: 2px;
+  left: 8px;
+  display: none;
+  border: solid var(--bg-color);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.rush-check input:checked ~ .checkmark:after {
+  display: block;
+}
+/* Visible focus outline for keyboard users. */
+.rush-check input:focus-visible ~ .checkmark {
+  outline: var(--border-width) solid var(--focus);
+  outline-offset: 2px;
+}
+/* In dark theme the border and shadow must stay visible on black. */
+html[data-theme="dark"] .rush-check {
+  --main-color: #ffffff;
+}
+
 /* --- Game over --- */
 #gameOver { text-align: center; }
 #gameOver h2 { font-size: var(--section-title); }
@@ -302,4 +360,5 @@ header .logo {
   height: auto;
   display: block;
   margin: 0 0 10px 0;
+  background: var(--bg);
 }

@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <link rel="stylesheet" href="https://pyscript.net/releases/2026.7.3/core.css">
 <script type="module" src="https://pyscript.net/releases/2026.7.3/core.js"></script>
 <py-config>
@@ -28,7 +28,7 @@
 <!-- One screen: HUD, how-to-play, game area -->
 <main id="game" hidden>
   <header>
-    <img src="assets/saathi-rush-logo.svg" alt="Saathi Rush" class="logo" aria-hidden="true">
+    <img src="assets/saathi-rush-logo.svg?v=9" alt="Saathi Rush" class="logo" aria-hidden="true">
     <h1>Saathi Rush</h1>
     <button id="themeToggle" type="button" aria-pressed="false">Use dark theme</button>
   </header>
@@ -89,8 +89,18 @@
 
   <!-- Listen-only toggle + voice note -->
   <section id="settings" class="card">
-    <label class="switch"><input type="checkbox" id="listenOnly"><span>Listen only (hide order text)</span></label>
-    <label class="switch"><input type="checkbox" id="muteSound"><span>Mute sound (order not spoken)</span></label>
+    <!-- From Uiverse.io by andrew-demchenk0 -->
+    <label class="rush-check">
+      <input type="checkbox" id="listenOnly">
+      <div class="checkmark"></div>
+      <span>Listen only (hide order text)</span>
+    </label>
+    <!-- From Uiverse.io by andrew-demchenk0 -->
+    <label class="rush-check">
+      <input type="checkbox" id="muteSound">
+      <div class="checkmark"></div>
+      <span>Mute sound (order not spoken)</span>
+    </label>
     <button id="micBtn" type="button" class="accent">Mic: voice input (optional)</button>
     <p class="mic-note">Voice input may send your audio to your browser maker&rsquo;s speech service. Typing and taps always work.</p>
     <p id="voiceStatus" class="heard"></p>
